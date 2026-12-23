@@ -1,5 +1,6 @@
 // Static file server for development and the Playwright suite.
-// Usage: node scripts/serve.mjs [--bind <address>]   (default: all interfaces)
+// Usage: node scripts/serve.mjs [--bind <address>]
+// Only this machine can connect unless --bind names a wider address.
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -23,12 +24,15 @@ const TYPES = {
   ".xml": "application/xml",
 };
 const root = resolve(import.meta.dirname, "..");
-const { values } = parseArgs({ options: { bind: { type: "string" } } });
+const { values } = parseArgs({ options: { bind: { type: "string", default: "127.0.0.1" } } });
 
 const server = createServer(async (request, response) => {
   try {
     const { pathname } = new URL(request.url ?? "/", "http://localhost");
-    let file = resolve(join(root, decodeURIComponent(pathname)));
+    const path = decodeURIComponent(pathname);
+    // Hidden files hold the git history and local settings.
+    if (path.split(/[\\/]/).some((part) => part.startsWith("."))) throw new Error("hidden file");
+    let file = resolve(join(root, path));
     if (file !== root && !file.startsWith(root + sep)) throw new Error("outside the project");
     if ((await stat(file)).isDirectory()) file = join(file, "index.html");
     const { size } = await stat(file);
@@ -43,4 +47,4 @@ const server = createServer(async (request, response) => {
     response.writeHead(404, { "content-type": "text/plain" }).end("Not found");
   }
 });
-server.listen(PORT, values.bind, () => console.log(`Serving http://localhost:${PORT}`));
+server.listen(PORT, values.bind, () => console.log(`Serving http://${values.bind}:${PORT}`));

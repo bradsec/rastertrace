@@ -116,7 +116,7 @@ npm run format           # apply Oxfmt formatting
 npm run check:icons      # verify bundled Lucide icons match the installed package
 npm run check:cache-busters # verify every ?v= URL changed with its file
 npm run fix:cache-busters   # bump stale ?v= URLs (cascading to importers) and record them
-npm run serve            # http://localhost:8137
+npm run serve            # http://localhost:8137 (add -- --bind 0.0.0.0 to open it from other devices)
 npm run build:wasm       # rebuild pkg/ (Rust 1.100.1 and wasm-pack 0.15.2)
 ```
 
