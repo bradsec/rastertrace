@@ -1,6 +1,6 @@
 // Magic wand: select the contiguous region of one color in the rendered
 // result and outline it as vector loops for the cleanup mask.
-import { srgbToOklab } from "./color.js?v=2";
+import { srgbToOklab } from "./color.js?v=3";
 import { ALPHA_THRESHOLD } from "./raster.js?v=1";
 
 /**
@@ -47,22 +47,23 @@ export function floodRegion(imageData, nx, ny, tolerance = 0) {
   const stack = [sy * width + sx];
   mask[stack[0]] = 1;
   let count = 0;
+  /**
+   * @param {number} q
+   */
+  const visit = (q) => {
+    if (!mask[q] && same(q)) {
+      mask[q] = 1;
+      stack.push(q);
+    }
+  };
   while (stack.length) {
     const i = /** @type {number} */ (stack.pop());
     count++;
     const x = i % width;
-    const neighbours = [
-      x > 0 ? i - 1 : -1,
-      x < width - 1 ? i + 1 : -1,
-      i >= width ? i - width : -1,
-      i < width * (height - 1) ? i + width : -1,
-    ];
-    for (const n of neighbours) {
-      if (n >= 0 && !mask[n] && same(n)) {
-        mask[n] = 1;
-        stack.push(n);
-      }
-    }
+    if (x > 0) visit(i - 1);
+    if (x < width - 1) visit(i + 1);
+    if (i >= width) visit(i - width);
+    if (i < width * (height - 1)) visit(i + width);
   }
   return { mask, width, height, count };
 }

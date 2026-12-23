@@ -1,7 +1,7 @@
 // Settings: measurement preferences, the live control values, export
 // profiles and presets, and localStorage persistence across reloads.
-import { parseHexColor } from "./color.js?v=2";
-import { toGrayscaleColor } from "./filters.js?v=1";
+import { complementHex, parseHexColor } from "./color.js?v=3";
+import { toGrayscaleColor } from "./filters.js?v=2";
 import {
   DEFAULTS,
   ENCLOSED_NO_LIMIT,
@@ -14,10 +14,10 @@ import {
   simplifyLevel,
   USER_PRESET_PREFIX,
   userPresetName,
-} from "./settings-schema.js?v=2";
-import { els, preferences } from "./context.js?v=71";
-import { refreshExport, updatePhysicalHeightOut } from "./exporters.js?v=100";
-import { setEyedropper } from "./cleanup-tools.js?v=123";
+} from "./settings-schema.js?v=3";
+import { els, preferences, state } from "./context.js?v=72";
+import { refreshExport, updatePhysicalHeightOut } from "./exporters.js?v=103";
+import { setEyedropper } from "./cleanup-tools.js?v=126";
 
 /**
  * @returns {HTMLInputElement}
@@ -336,6 +336,16 @@ export function clearProfile() {
   updatePanelSummaries();
 }
 
+/**
+ * The background color control follows an inverted image, but inversion ends
+ * with that image, so stored settings always hold the uninverted color.
+ * Converts either way.
+ * @param {string} hex
+ */
+function followInversion(hex) {
+  return state.inverted ? complementHex(hex) : hex;
+}
+
 // -- Settings persistence: survive reloads, keep tuned values ----------
 
 const SETTINGS_KEY = "rastertrace-settings";
@@ -372,7 +382,7 @@ function snapshotSettings() {
     stencilThreshold: Number(els.stencilThreshold.value),
     stencilInk: radioEl('input[name="stencil-ink"]:checked').value,
     transparent: els.transparent.value,
-    knockoutColor: els.knockoutColor.value,
+    knockoutColor: followInversion(els.knockoutColor.value),
     contiguous: els.contiguous.checked,
     enclosed: els.enclosed.checked,
     enclosedSize: Number(els.enclosedSize.value),
@@ -459,7 +469,7 @@ function applySnapshot(saved) {
     radioEl(`input[name="stencil-ink"][value="${saved.stencilInk}"]`).checked = true;
   }
   set(els.transparent, "transparent");
-  set(els.knockoutColor, "knockoutColor");
+  if (saved.knockoutColor) els.knockoutColor.value = followInversion(saved.knockoutColor);
   check(els.contiguous, "contiguous");
   check(els.enclosed, "enclosed");
   set(els.enclosedSize, "enclosedSize");
@@ -598,7 +608,7 @@ export function resetSettings() {
   els.grayscale.checked = DEFAULTS.grayscale;
   els.denoise.checked = DEFAULTS.denoise;
   els.transparent.value = DEFAULTS.transparent;
-  els.knockoutColor.value = "#ffffff";
+  els.knockoutColor.value = followInversion("#ffffff");
   els.contiguous.checked = DEFAULTS.contiguous;
   els.enclosed.checked = DEFAULTS.enclosed;
   els.enclosedSize.value = String(DEFAULTS.enclosedSize);

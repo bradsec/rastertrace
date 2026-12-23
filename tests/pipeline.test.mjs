@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   bitmapOperationIsCurrent,
   decodeImage,
+  MAX_IMAGE_BYTES,
+  orientSize,
   fitDecodeSize,
   invertBitmap,
   invertRGBA,
@@ -443,3 +445,21 @@ for (const [name, run] of [
     }
   });
 }
+
+test("an oversized file is rejected before any of it is read", async () => {
+  const file = {
+    size: MAX_IMAGE_BYTES + 1,
+    slice() {
+      throw new Error("read");
+    },
+  };
+  await assert.rejects(sniffImageSize(file), /50 MB or smaller/);
+});
+
+test("orientSize turns the sniffed size to match a rotated decode", () => {
+  const size = { width: 400, height: 100 };
+  assert.deepEqual(orientSize(size, { width: 100, height: 400 }), { width: 100, height: 400 });
+  assert.deepEqual(orientSize(size, { width: 200, height: 50 }), size);
+  const square = { width: 100, height: 100 };
+  assert.deepEqual(orientSize(square, { width: 100, height: 99 }), square);
+});

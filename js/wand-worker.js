@@ -1,4 +1,4 @@
-import { coarseRegion, finishRegion } from "./wand-pipeline.js?v=8";
+import { coarseRegion, finishRegion } from "./wand-pipeline.js?v=10";
 
 self.onmessage = ({ data }) => {
   const { id, phase, args } = data;

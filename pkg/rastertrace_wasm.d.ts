@@ -11,7 +11,7 @@
  * "binary" (black/white stencil keyed on r < 128). Remaining parameters
  * match the vtracer `Config` fields of the same names.
  */
-export function trace(pixels: Uint8Array, width: number, height: number, mode: string, hierarchical: string, color_mode: string, filter_speckle: number, color_precision: number, layer_difference: number, corner_threshold: number, length_threshold: number, max_iterations: number, splice_threshold: number, path_precision: number): string;
+export function trace(pixels: Uint8Array | number[], width: number, height: number, mode: string, hierarchical: string, color_mode: string, filter_speckle: number, color_precision: number, layer_difference: number, corner_threshold: number, length_threshold: number, max_iterations: number, splice_threshold: number, path_precision: number): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -20,9 +20,9 @@ export interface InitOutput {
     readonly trace: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

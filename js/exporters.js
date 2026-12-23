@@ -2,11 +2,16 @@
 // the traced SVG, drives the result stats and action buttons, and saves
 // SVG/PNG/PDF/DXF through the File System Access API or a download.
 import { applyCleanupActions, applyErasureGuard } from "./eraser.js?v=19";
-import { physicalWidthValue } from "./settings-schema.js?v=2";
-import { applyExportOptions, countPaths, nameColorGroups } from "./svg-output.js?v=1";
-import { recolorSvg } from "./palette.js?v=58";
-import { parseSvgPaths, toDxf, toPdf } from "./vectorexport.js?v=46";
-import { els, hooks, preferences, showError, state } from "./context.js?v=71";
+import { physicalWidthValue } from "./settings-schema.js?v=3";
+import {
+  applyExportOptions,
+  countPaths,
+  nameColorGroups,
+  physicalHeight,
+} from "./svg-output.js?v=3";
+import { recolorSvg } from "./palette.js?v=60";
+import { parseSvgPaths, toDxf, toPdf } from "./vectorexport.js?v=47";
+import { els, hooks, preferences, showError, state } from "./context.js?v=72";
 
 /**
  * @type {Record<string, number>}
@@ -23,19 +28,37 @@ function cleanupPending() {
 }
 
 /**
+ * Whether a refreshed SVG would still show something wrong: a rotation or
+ * an undone edit is only gone, and a smooth stroke only there, once the
+ * retrace lands. New fills and erases are drawn on top, so they can export.
+ */
+function resultStale() {
+  const baked = state.bakedActions;
+  const current = new Set(state.eraseStrokes);
+  return (
+    state.traceOutdated ||
+    [...baked].some((a) => !current.has(a)) ||
+    state.eraseStrokes.some((a) => a.mode === "smooth" && !baked.has(a))
+  );
+}
+
+/**
  * @param {boolean} enabled
  */
 export function setResultActions(enabled) {
-  els.copySvg.disabled = !enabled;
-  els.downloadPng.disabled = !enabled;
-  els.downloadPdf.disabled = !enabled;
-  els.downloadDxf.disabled = !enabled;
-  els.download.disabled = !enabled;
+  const exportable = enabled && !resultStale();
+  els.copySvg.disabled = !exportable;
+  els.downloadPng.disabled = !exportable;
+  els.downloadPdf.disabled = !exportable;
+  els.downloadDxf.disabled = !exportable;
+  els.download.disabled = !exportable;
   const resultActionButtons = /** @type {NodeListOf<HTMLButtonElement>} */ (
     document.querySelectorAll('.menu-popover [data-result-action], [data-action="save-svg"]')
   );
   for (const button of resultActionButtons) {
-    button.disabled = !enabled;
+    // The same list holds the view and rotate items, which stay usable.
+    const exports = /^(save|copy|download)-/.test(button.dataset.action ?? "");
+    button.disabled = exports ? !exportable : !enabled;
   }
   els.eraserTool.disabled = !enabled;
   els.eraserSize.disabled = !enabled;
@@ -52,7 +75,7 @@ export function setResultActions(enabled) {
   els.eraserUndo.disabled = !cleaned;
   els.eraserRedo.disabled = !enabled || !state.eraseRedo.length;
   els.eraserClear.disabled = !cleaned;
-  const vectorBlocked = enabled && cleanupPending();
+  const vectorBlocked = enabled && (cleanupPending() || state.traceOutdated);
   if (vectorBlocked) {
     els.downloadPdf.disabled = true;
     els.downloadDxf.disabled = true;
@@ -95,7 +118,7 @@ export function updatePhysicalHeightOut() {
     els.physicalHeightOut.textContent = "";
     return;
   }
-  const height = Number((width * (state.sourceHeight / state.sourceWidth)).toFixed(2));
+  const height = physicalHeight(width, state.sourceHeight / state.sourceWidth);
   els.physicalHeightOut.textContent = `× ${height} ${els.physicalUnit.value}`;
 }
 
@@ -341,7 +364,7 @@ els.downloadPng.addEventListener("click", async () => {
     showError(err.message || "PNG export failed.");
   } finally {
     if (renderUrl) URL.revokeObjectURL(renderUrl);
-    els.downloadPng.disabled = false;
+    els.downloadPng.disabled = !state.svgRaw || resultStale();
   }
 });
 
@@ -349,19 +372,21 @@ els.downloadPng.addEventListener("click", async () => {
  * Physical export width in the given output unit, or null when off.
  * @param {number} unitsPerMm
  * @param {number} unitsPerInch
+ * @param {number} unitsPerPx
  */
-function physicalWidthIn(unitsPerMm, unitsPerInch) {
+function physicalWidthIn(unitsPerMm, unitsPerInch, unitsPerPx) {
   if (els.exportSize.value !== "physical") return null;
   const width = physicalWidthValue(els.physicalWidth.value);
   if (width === null) return null;
   const unit = els.physicalUnit.value;
-  if (!["mm", "cm", "in"].includes(unit)) return null;
+  if (!["px", "mm", "cm", "in"].includes(unit)) return null;
+  if (unit === "px") return width * unitsPerPx;
   if (unit === "in") return width * unitsPerInch;
   return width * unitsPerMm * (unit === "cm" ? 10 : 1);
 }
 
 els.downloadPdf.addEventListener("click", async () => {
-  if (!state.svgRaw || els.downloadPdf.disabled || cleanupPending()) return;
+  if (!state.svgRaw || els.downloadPdf.disabled) return;
   showError("");
   try {
     // Pick the file first: the save picker needs the click's transient
@@ -371,7 +396,7 @@ els.downloadPdf.addEventListener("click", async () => {
     const parsed = parseSvgPaths(paletteSvg());
     // Page size in points: the physical size when set, else source
     // pixels at 96 dpi (72/96 pt per px).
-    const widthPt = physicalWidthIn(72 / 25.4, 72) ?? state.sourceWidth * 0.75;
+    const widthPt = physicalWidthIn(72 / 25.4, 72, 0.75) ?? state.sourceWidth * 0.75;
     const heightPt = widthPt * (state.sourceHeight / state.sourceWidth);
     const pdf = toPdf(parsed, { pageWidth: widthPt, pageHeight: heightPt });
     const result = await saveBlob(new Blob([pdf], { type: "application/pdf" }), "pdf", fileHandle);
@@ -388,7 +413,7 @@ els.downloadPdf.addEventListener("click", async () => {
 });
 
 els.downloadDxf.addEventListener("click", async () => {
-  if (!state.svgRaw || els.downloadDxf.disabled || cleanupPending()) return;
+  if (!state.svgRaw || els.downloadDxf.disabled) return;
   showError("");
   try {
     // File first, as for PDF: keep the picker inside the click's activation.
@@ -396,14 +421,16 @@ els.downloadDxf.addEventListener("click", async () => {
     if (fileHandle === undefined) return;
     const parsed = parseSvgPaths(paletteSvg());
     // DXF units: mm when a physical size is set, else source pixels.
-    const widthUnits = physicalWidthIn(1, 25.4) ?? state.sourceWidth;
+    const widthUnits = physicalWidthIn(1, 25.4, 1) ?? state.sourceWidth;
     const dxf = toDxf(parsed, { scale: widthUnits / parsed.width });
     const physicalSize = els.exportSize.value === "physical";
     const result = await saveBlob(new Blob([dxf], { type: "image/vnd.dxf" }), "dxf", fileHandle);
     if (!result.cancelled) {
-      const detail = physicalSize
-        ? ` at ${widthUnits.toFixed(1)} mm wide`
-        : ` at ${widthUnits} units (source pixels)`;
+      const detail = !physicalSize
+        ? ` at ${widthUnits} units (source pixels)`
+        : els.physicalUnit.value === "px"
+          ? ` at ${widthUnits} units (pixels) wide`
+          : ` at ${widthUnits.toFixed(1)} mm wide`;
       els.status.textContent = saveStatus("DXF", result, detail);
     }
   } catch (err) {

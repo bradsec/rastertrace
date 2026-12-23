@@ -501,6 +501,19 @@ export function erodeAlpha(img, passes) {
 }
 
 /**
+ * @param {number} width
+ * @param {number} height
+ * @param {number} radius
+ */
+function blurScratch(width, height, radius) {
+  return {
+    line: new Float32Array(width + 2 * radius + 1),
+    source: new Float32Array(width * height),
+    sums: new Float64Array(width),
+  };
+}
+
+/**
  * Two passes of a separable running-sum box blur with a (2r+1) window,
  * in place. Values past the edges repeat the nearest edge value.
  * @param {Float32Array} values
@@ -508,11 +521,11 @@ export function erodeAlpha(img, passes) {
  * @param {number} height
  * @param {number} radius
  */
-function boxBlur(values, width, height, radius) {
+function boxBlur(values, width, height, radius, scratch = blurScratch(width, height, radius)) {
   const window = 2 * radius + 1;
   // One line at a time, padded by `radius` repeats of each end so the
   // running sum needs no bounds checks (slow in WebKit).
-  const line = new Float32Array(width + 2 * radius + 1);
+  const { line, source, sums } = scratch;
   /**
    * @param {number} length
    * @param {number} count
@@ -537,14 +550,13 @@ function boxBlur(values, width, height, radius) {
   };
   // Columns run a row at a time over a snapshot: walking a column one
   // stride apart misses the cache on every read.
-  const source = new Float32Array(values.length);
-  const sums = new Float64Array(width);
   /**
    * @param {number} y
    */
   const row = (y) => Math.min(height - 1, Math.max(0, y)) * width;
   const blurColumns = () => {
-    source.set(values);
+    const area = width * height;
+    for (let p = 0; p < area; p++) source[p] = values[p];
     sums.fill(0);
     for (let k = -radius; k <= radius; k++) {
       const r = row(k);
@@ -630,41 +642,32 @@ export function smoothAlpha(img, radius) {
  * @param {number} height
  */
 function maskDepth(bits, width, height) {
+  // One unset cell of padding on every side stands for the mask's edge.
+  const stride = width + 2;
+  const depth = new Int32Array(stride * (height + 2));
   const far = 3 * (width + height);
-  const depth = new Int32Array(width * height);
-  for (let p = 0; p < depth.length; p++) depth[p] = bits[p] ? far : 0;
-  /**
-   * @param {number} x
-   * @param {number} y
-   */
-  const at = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : depth[y * width + x]);
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const p = y * width + x;
-      if (!depth[p]) continue;
-      depth[p] = Math.min(
-        depth[p],
-        at(x - 1, y) + 3,
-        at(x, y - 1) + 3,
-        at(x - 1, y - 1) + 4,
-        at(x + 1, y - 1) + 4,
-      );
+    let p = (y + 1) * stride + 1;
+    for (let x = 0; x < width; x++, p++) {
+      if (!bits[y * width + x]) continue;
+      let d = far;
+      d = Math.min(d, depth[p - 1] + 3, depth[p - stride] + 3);
+      depth[p] = Math.min(d, depth[p - stride - 1] + 4, depth[p - stride + 1] + 4);
     }
   }
+  const out = new Float32Array(width * height);
   for (let y = height - 1; y >= 0; y--) {
-    for (let x = width - 1; x >= 0; x--) {
-      const p = y * width + x;
-      if (!depth[p]) continue;
-      depth[p] = Math.min(
-        depth[p],
-        at(x + 1, y) + 3,
-        at(x, y + 1) + 3,
-        at(x + 1, y + 1) + 4,
-        at(x - 1, y + 1) + 4,
-      );
+    let p = (y + 1) * stride + width;
+    for (let x = width - 1; x >= 0; x--, p--) {
+      let d = depth[p];
+      if (!d) continue;
+      d = Math.min(d, depth[p + 1] + 3, depth[p + stride] + 3);
+      d = Math.min(d, depth[p + stride + 1] + 4, depth[p + stride - 1] + 4);
+      depth[p] = d;
+      out[y * width + x] = d / 3;
     }
   }
-  return Float32Array.from(depth, (d) => d / 3);
+  return out;
 }
 
 // smoothLabels: colors that take part in a stroke's vote, most common
@@ -698,67 +701,117 @@ export function smoothLabels(img, regions, passes = SMOOTH_PASSES) {
     const boxWidth = x1 - x0;
     const boxHeight = y1 - y0;
     if (boxWidth <= 0 || boxHeight <= 0) continue;
-    const area = boxWidth * boxHeight;
     const depth = maskDepth(region.bits, region.width, region.height);
-    const keys = new Int32Array(area);
-    const best = new Float32Array(area);
-    const winner = new Int32Array(area);
-    const own = new Float32Array(area);
-    const weight = new Float32Array(area);
+    const keys = new Int32Array(boxWidth * boxHeight);
+    // A pixel's vote only sees `reach` pixels around it, so the box is
+    // voted a tile at a time and tiles of one color are skipped.
+    const tile = Math.max(64, 16 * radius);
+    const tileWidth = Math.min(boxWidth, tile + 2 * reach);
+    const tileHeight = Math.min(boxHeight, tile + 2 * reach);
+    const best = new Float32Array(tileWidth * tileHeight);
+    const winner = new Int32Array(best.length);
+    const own = new Float32Array(best.length);
+    const weight = new Float32Array(best.length);
+    const scratch = blurScratch(tileWidth, tileHeight, radius);
     // One vote moves edges but keeps each color's area, so a notch only
     // spreads into a shallow dip; repeating it flattens the dip, as
     // curvature flow does.
     for (let pass = 0; pass < passes; pass++) {
       // Color key per box pixel; -1 is transparent.
       const counts = new Map();
+      let runKey = -2;
+      let run = 0;
       for (let y = 0; y < boxHeight; y++) {
         for (let x = 0; x < boxWidth; x++) {
           const i = ((y + y0) * width + x + x0) * 4;
           const key =
             data[i + 3] < ALPHA_THRESHOLD ? -1 : (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
           keys[y * boxWidth + x] = key;
-          counts.set(key, (counts.get(key) || 0) + 1);
+          if (key === runKey) {
+            run += 1;
+            continue;
+          }
+          if (run) counts.set(runKey, (counts.get(runKey) || 0) + run);
+          runKey = key;
+          run = 1;
         }
       }
+      counts.set(runKey, (counts.get(runKey) || 0) + run);
       const colors = [...counts]
         .sort((a, b) => b[1] - a[1])
         .slice(0, SMOOTH_COLORS)
         .map(([key]) => key);
       if (colors.length < 2) break;
-      best.fill(-1);
-      own.fill(0);
-      for (const key of colors) {
-        for (let p = 0; p < area; p++) weight[p] = keys[p] === key ? 1 : 0;
-        boxBlur(weight, boxWidth, boxHeight, radius);
-        for (let p = 0; p < area; p++) {
-          if (keys[p] === key) own[p] = weight[p];
-          if (weight[p] > best[p]) {
-            best[p] = weight[p];
-            winner[p] = key;
+      const rank = new Map(colors.map((key, index) => [key, index]));
+      for (let ty = 0; ty < boxHeight; ty += tile) {
+        for (let tx = 0; tx < boxWidth; tx += tile) {
+          // The tile grown by the blur's reach, inside the box.
+          const left = Math.max(0, tx - reach);
+          const top = Math.max(0, ty - reach);
+          const w = Math.min(boxWidth, tx + tile + reach) - left;
+          const h = Math.min(boxHeight, ty + tile + reach) - top;
+          let present = 0;
+          let lastKey = -2;
+          for (let y = 0; y < h; y++) {
+            const row = (top + y) * boxWidth + left;
+            for (let x = 0; x < w; x++) {
+              const key = keys[row + x];
+              if (key === lastKey) continue;
+              lastKey = key;
+              const index = rank.get(key);
+              // Bit SMOOTH_COLORS stands for every color without a vote.
+              present |= 1 << (index ?? SMOOTH_COLORS);
+            }
           }
-        }
-      }
-      for (let y = 0; y < region.height; y++) {
-        const by = y + region.y - y0;
-        if (by < 0 || by >= boxHeight) continue;
-        for (let x = 0; x < region.width; x++) {
-          const bx = x + region.x - x0;
-          if (bx < 0 || bx >= boxWidth || !region.bits[y * region.width + x]) continue;
-          const p = by * boxWidth + bx;
-          const key = winner[p];
-          if (key === keys[p]) continue;
-          // Fade in from the stroke's edge, so the edges it moves meet
-          // the untouched ones outside without a step.
-          const strength = Math.min(1, depth[y * region.width + x] / radius);
-          if (strength * best[p] <= strength * own[p] + (1 - strength)) continue;
-          const i = ((by + y0) * width + bx + x0) * 4;
-          if (key === -1) {
-            data[i + 3] = 0;
-          } else {
-            data[i] = (key >> 16) & 0xff;
-            data[i + 1] = (key >> 8) & 0xff;
-            data[i + 2] = key & 0xff;
-            data[i + 3] = 255;
+          // One color: every vote is for what is already there.
+          if ((present & (present - 1)) === 0) continue;
+          const area = w * h;
+          best.fill(-1, 0, area);
+          own.fill(0, 0, area);
+          for (let c = 0; c < colors.length; c++) {
+            if (!(present & (1 << c))) continue;
+            const key = colors[c];
+            for (let y = 0, p = 0; y < h; y++) {
+              const row = (top + y) * boxWidth + left;
+              for (let x = 0; x < w; x++, p++) weight[p] = keys[row + x] === key ? 1 : 0;
+            }
+            boxBlur(weight, w, h, radius, scratch);
+            for (let y = 0, p = 0; y < h; y++) {
+              const row = (top + y) * boxWidth + left;
+              for (let x = 0; x < w; x++, p++) {
+                if (keys[row + x] === key) own[p] = weight[p];
+                if (weight[p] > best[p]) {
+                  best[p] = weight[p];
+                  winner[p] = key;
+                }
+              }
+            }
+          }
+          const yEnd = Math.min(boxHeight, ty + tile);
+          const xEnd = Math.min(boxWidth, tx + tile);
+          for (let by = ty; by < yEnd; by++) {
+            const y = by + y0 - region.y;
+            if (y < 0 || y >= region.height) continue;
+            for (let bx = tx; bx < xEnd; bx++) {
+              const x = bx + x0 - region.x;
+              if (x < 0 || x >= region.width || !region.bits[y * region.width + x]) continue;
+              const p = (by - top) * w + bx - left;
+              const key = winner[p];
+              if (key === keys[by * boxWidth + bx]) continue;
+              // Fade in from the stroke's edge, so the edges it moves meet
+              // the untouched ones outside without a step.
+              const strength = Math.min(1, depth[y * region.width + x] / radius);
+              if (strength * best[p] <= strength * own[p] + (1 - strength)) continue;
+              const i = ((by + y0) * width + bx + x0) * 4;
+              if (key === -1) {
+                data[i + 3] = 0;
+              } else {
+                data[i] = (key >> 16) & 0xff;
+                data[i + 1] = (key >> 8) & 0xff;
+                data[i + 2] = key & 0xff;
+                data[i + 3] = 255;
+              }
+            }
           }
         }
       }
@@ -941,6 +994,7 @@ export function medianFilter(img, passes = 1) {
   // plus an insertion sort avoids three Array#sort calls with a JS
   // comparator per pixel, which dominated the cost of this filter.
   const win = new Uint8Array(27);
+  const packed = new Uint32Array(data.buffer, data.byteOffset, width * height);
 
   for (let pass = 0; pass < passes; pass++) {
     out.set(data);
@@ -950,6 +1004,21 @@ export function medianFilter(img, passes = 1) {
       for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4;
         if (data[i + 3] < ALPHA_THRESHOLD) continue;
+        // Matching all four side neighbors makes the pixel its own median.
+        const p = y * width + x;
+        const own = packed[p];
+        if (
+          x > 0 &&
+          y > 0 &&
+          x < width - 1 &&
+          y < height - 1 &&
+          packed[p - 1] === own &&
+          packed[p + 1] === own &&
+          packed[p - width] === own &&
+          packed[p + width] === own
+        ) {
+          continue;
+        }
         const xStart = x > 0 ? -1 : 0;
         const xEnd = x < width - 1 ? 1 : 0;
         let count = 0;
@@ -966,6 +1035,10 @@ export function medianFilter(img, passes = 1) {
         const mid = count >> 1;
         for (let c = 0; c < 3; c++) {
           const base = c * 9;
+          if (count === 9) {
+            out[i + c] = medianOfNine(win, base);
+            continue;
+          }
           for (let k = base + 1; k < base + count; k++) {
             const value = win[k];
             let m = k - 1;
@@ -998,12 +1071,28 @@ export function modeFilter(img) {
   // hashing each key through a Map that has to be cleared per pixel.
   const keys = new Int32Array(9);
   const tally = new Int32Array(9);
+  const packed = new Uint32Array(data.buffer, data.byteOffset, width * height);
   for (let y = 0; y < height; y++) {
     const yStart = y > 0 ? -1 : 0;
     const yEnd = y < height - 1 ? 1 : 0;
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
       if (data[i + 3] < ALPHA_THRESHOLD) continue;
+      // Matching all four side neighbors is already a majority of nine.
+      const p = y * width + x;
+      const own = packed[p];
+      if (
+        x > 0 &&
+        y > 0 &&
+        x < width - 1 &&
+        y < height - 1 &&
+        packed[p - 1] === own &&
+        packed[p + 1] === own &&
+        packed[p - width] === own &&
+        packed[p + width] === own
+      ) {
+        continue;
+      }
       const xStart = x > 0 ? -1 : 0;
       const xEnd = x < width - 1 ? 1 : 0;
       let unique = 0;
@@ -1038,4 +1127,41 @@ export function modeFilter(img) {
   }
   data.set(out);
   return img;
+}
+
+/**
+ * Median of win[o..o+8] by sorting columns, then rows, of a 3x3 grid.
+ * @param {Uint8Array} win
+ * @param {number} o
+ */
+function medianOfNine(win, o) {
+  let a = win[o];
+  let b = win[o + 1];
+  let c = win[o + 2];
+  let lo = Math.min(a, b);
+  let hi = Math.max(a, b);
+  const l0 = Math.min(lo, c);
+  const h0 = Math.max(hi, c);
+  const m0 = Math.max(lo, Math.min(hi, c));
+  a = win[o + 3];
+  b = win[o + 4];
+  c = win[o + 5];
+  lo = Math.min(a, b);
+  hi = Math.max(a, b);
+  const l1 = Math.min(lo, c);
+  const h1 = Math.max(hi, c);
+  const m1 = Math.max(lo, Math.min(hi, c));
+  a = win[o + 6];
+  b = win[o + 7];
+  c = win[o + 8];
+  lo = Math.min(a, b);
+  hi = Math.max(a, b);
+  const l2 = Math.min(lo, c);
+  const h2 = Math.max(hi, c);
+  const m2 = Math.max(lo, Math.min(hi, c));
+  // Largest low, middle of the middles, smallest high.
+  a = Math.max(l0, l1, l2);
+  b = Math.max(Math.min(m0, m1), Math.min(Math.max(m0, m1), m2));
+  c = Math.min(h0, h1, h2);
+  return Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
 }

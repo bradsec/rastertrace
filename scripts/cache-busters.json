@@ -64,103 +64,103 @@
     "sha": "c791ac290668f1933993695c39260283c51955aad4524eed259bbfb501e43f72"
   },
   "js/app.js": {
-    "v": 234,
-    "sha": "2793923ce7effe9f8d18e460b1c8c8e3d11ce79184c04a9cf60794ba5e3c7c5e"
+    "v": 239,
+    "sha": "156a72009d2ccbd58555f97fc9c651c2bda07dee0231af2bfda0b6a3e7419ce7"
   },
   "js/background.js": {
-    "v": 2,
-    "sha": "e7079ed4c8e3265342ac34692ffb7d92bd2d6570ded05bf2ff17bb96c02788ed"
+    "v": 5,
+    "sha": "132ca65c64ebf687b1b64e52699bce587cf4eb8e519a756db280880ceec60f13"
   },
   "js/bake.js": {
-    "v": 35,
-    "sha": "729e3edfed618970f91ca672f083343263b6a26cb52139cd960446aa2135415a"
+    "v": 37,
+    "sha": "0b737341cfae7011f8806bdef84609da3b999899c24ee49fc50dfc42aac366fa"
   },
   "js/cleanup-tools.js": {
-    "v": 123,
-    "sha": "74df4100ad64e6f45862fa608f54baa5f70db217f4aa73a33d712f777d109115"
+    "v": 126,
+    "sha": "63a13e4afb1050fc4b6a8d88f3ba892aa9b3fec3006f999b3e6931c5e9cf7a03"
   },
   "js/color.js": {
-    "v": 2,
-    "sha": "b5e9d4be435c771d3e1e6e7f8e1b58d441ba3b431b6de1994b8a0d198c3b1079"
+    "v": 3,
+    "sha": "292a8e6794ada591524bd8b716b616fd4bf42e7883f45e40b2920a8c5d474b40"
   },
   "js/context.js": {
-    "v": 71,
-    "sha": "81244a50e9acffca3871780fa7d1eefba778d24d0f762cd0dde765e0be58cc58"
+    "v": 72,
+    "sha": "cd4e0b3f5d9459cb021499550a52c645f076a09316f9cba299fe515deed4cc30"
   },
   "js/eraser.js": {
     "v": 19,
     "sha": "94a913a17ab6c3b269dcb2d2f9ac44e06e9882bcfeaa4e26d6e34f9f71638253"
   },
   "js/exporters.js": {
-    "v": 100,
-    "sha": "1eab3f6ffd7b64e95ea1902a7b8f3358bd9a6552120dedaa3c7d63786f977587"
+    "v": 103,
+    "sha": "da52d3db6d49fc262d130ed7bd5f9ae92d07ed077f1a583917c73fc7a3f678e9"
   },
   "js/filters.js": {
-    "v": 1,
-    "sha": "fd61bd0a6c84827f2ef9c90b480b78f1360bc1371fc0ae6beab160cbac65b850"
+    "v": 2,
+    "sha": "dfea7aef7192cc8582155dfa895eb070a77edaee8baec678ba78a3487ad5a6b9"
   },
   "js/magicwand.js": {
-    "v": 58,
-    "sha": "5f193cee5fc360325cc8ffe35ac6e510066ad919dc261b9882b5e6a939d5be4e"
+    "v": 60,
+    "sha": "8dcd2f6946d2b6e79be55725644929ae1befbbac901713d034e4c92f060f1c39"
   },
   "js/palette-ui.js": {
-    "v": 108,
-    "sha": "4e068c632952164be14f380d518132c7ff0bd2e8f8f54192bc905f37f3b2b66f"
+    "v": 111,
+    "sha": "fac36846f9ce8d6f6152f840e52ce12fd87cf2aabeab5424174102e0315bf82c"
   },
   "js/palette.js": {
-    "v": 58,
-    "sha": "4990c503e7ffce5aca43cd7ccec3fe624b7d97e65232119c5344879bab25517c"
+    "v": 60,
+    "sha": "862486b8c95b1d40ee50b58c11e85b32f3745da4ab0f94bbdd15df384789bcf6"
   },
   "js/pipeline.js": {
-    "v": 108,
-    "sha": "007ef1c4294aa174e9eb0c6a59e99c9de3e8fe0f77353b9b7e71308e2599b250"
+    "v": 109,
+    "sha": "807bd29880c8cc247d8de07fa569820fe327e6743b5f8320f149621944f5deb3"
   },
   "js/quantize.js": {
-    "v": 2,
-    "sha": "8d9ab6ea19adf150d2845a24d0963ac17b645f0aa4b228bac3b2cfbf946bf60c"
+    "v": 4,
+    "sha": "4fb05d8dedc61f59597e3542d410e93c3accbe2035fd1332a47b180f3b86275f"
   },
   "js/raster.js": {
     "v": 1,
     "sha": "fd08062583d4bbbe91941130388b04ea42905c201f1810856ac30a8493ed418f"
   },
   "js/settings-schema.js": {
-    "v": 2,
-    "sha": "25843ce7031c2458af40dfeb2f367463e9b0fa823f6f4c31fa91dc509fda3fb6"
+    "v": 3,
+    "sha": "93eb470e2a9de0a172667667f4cdbd697659354c81d824a37ce660e1de581fb0"
   },
   "js/settings.js": {
-    "v": 126,
-    "sha": "f399ac7341fa66d792cb76c79d4b55cc4f36325cb188f6baa91b70f00da8b572"
+    "v": 129,
+    "sha": "98dab41ce2ec20456656016cbe9b07dee86cb902567da20f4b4f59e7c437dc93"
   },
   "js/svg-output.js": {
-    "v": 1,
-    "sha": "7b4758b8464e9c46bf9421496e836396ebb2bb61621d0f798c168d8be330ab1c"
+    "v": 3,
+    "sha": "c240703fef464f3b791d7b36a065297c6195327d44ac6099a305352884d7040b"
   },
   "js/vectorexport.js": {
-    "v": 46,
-    "sha": "bf721dbbeefaf20fe2c4774e16cb060b84e42dc7e5c92a7736697ece723dc508"
+    "v": 47,
+    "sha": "9352169bf9fbbe1334190bccc070fbf53f34173bfca0084263bb792139fe06c6"
   },
   "js/view.js": {
-    "v": 123,
-    "sha": "297aa28bfc7b32b46a85826c2a4f6778485dd0e0dfdf5de953710ccfa28a5630"
+    "v": 126,
+    "sha": "56d0eb09ca63fa426db89cf1a0063c3c5f52f3b5f04166005ee686268d858436"
   },
   "js/wand-pipeline.js": {
-    "v": 8,
-    "sha": "95a750cfb526a27b286ffe9f82ca4f47323f8e9a8779ba860bc0bd60ba46fefd"
+    "v": 10,
+    "sha": "04788e9c95c691f27ffdb3209c105b55f8b4947f710b924744d4d6754fa0e758"
   },
   "js/wand-worker.js": {
-    "v": 9,
-    "sha": "2e8a30b56c467986a691e35a649fc26045eb8824afee6dc2384533c87b7a207d"
+    "v": 11,
+    "sha": "735a4384dc8bce4a37295d4b3c27ec84324b1063cd3b0e2059309f91636da82b"
   },
   "js/worker.js": {
-    "v": 117,
-    "sha": "b6ed570c256104e70e0e894e71f9b9610a70b4843d61e8228cbeb9ce9574d2ae"
+    "v": 121,
+    "sha": "c1a5cb565918eafb2af2fa7f8664ffbb4a82241e7f9e1e421df128e5c048b4ec"
   },
   "pkg/rastertrace_wasm.js": {
-    "v": 43,
-    "sha": "d3af86c3e3388a07b07901195df1001b5ce956e869cffd514bdf15265b504a06"
+    "v": 44,
+    "sha": "73bccd55dd31f650faf4a2fa7d6f9678da14f1742a1182d50e45bfb33b1120e2"
   },
   "pkg/rastertrace_wasm_bg.wasm": {
-    "v": 43,
-    "sha": "95dc45b642f115057ff2f0e9e62826932ecea89cf7ebfdd8453b8c4f64fc8ff5"
+    "v": 45,
+    "sha": "220cf0dec2177af19c4c76d1dad01c422e6bff9205755e1c9d59c0e5edfbccb7"
   }
 }

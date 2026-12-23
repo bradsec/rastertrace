@@ -80,3 +80,25 @@ test("an erase leaves a hole in the trace and keeps PDF and DXF export", async (
   await expect(page.locator("#download-pdf")).toBeEnabled();
   await expect(page.locator("#download-dxf")).toBeEnabled();
 });
+
+test("a retrace leaves out a stroke that is still being drawn", async ({ page }) => {
+  await page.locator("#blob-fill-tool").click();
+  await page.locator("#blob-fill-hex").fill("#00ff00");
+  await page.locator("#blob-fill-hex").press("Enter");
+  await page.locator("#eraser-size").fill("60");
+  await page.evaluate(() => (document.getElementById("status").textContent = ""));
+  await dragResult(page, [0.15, 0.2], [0.85, 0.2]);
+  // Hold a second stroke across the first one's retrace, then extend it.
+  const box = await page.locator("#result-view").boundingBox();
+  const y = box.y + box.height * 0.8;
+  await page.mouse.move(box.x + box.width * 0.2, y);
+  await page.mouse.down();
+  await expect(page.locator("#status")).toContainText(/Traced \d/, { timeout: 60_000 });
+  await page.mouse.move(box.x + box.width * 0.8, y, { steps: 6 });
+  // Not traced yet, so still drawn on top, whole.
+  await expect.poll(() => resultSvg(page)).toMatch(/stroke="#00ff00"/i);
+  await expect(page.locator("#download-pdf")).toBeDisabled();
+  await traced(page, () => page.mouse.up());
+  expect(await resultSvg(page)).not.toMatch(/stroke="#00ff00"/i);
+  await expect(page.locator("#download-pdf")).toBeEnabled();
+});

@@ -8,7 +8,18 @@ export const MAX_SOURCE_SIDE = 32_768;
 /**
  * @param {Blob} file
  */
+function assertFileSize(file) {
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error(`Image files must be ${MAX_IMAGE_BYTES / 1024 / 1024} MB or smaller.`);
+  }
+}
+
+/**
+ * @param {Blob} file
+ */
 export async function sniffImageSize(file) {
+  // Before reading: JPEG metadata can make the scan walk the whole file.
+  assertFileSize(file);
   const windowSize = 256 * 1024;
   let bytes = new Uint8Array(await file.slice(0, windowSize).arrayBuffer());
   let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -159,9 +170,7 @@ export function fitDecodeSize(width, height, maxSide = MAX_TRACE_SIDE) {
  * @param {File} file
  */
 export async function decodeImage(file, maxSide = MAX_TRACE_SIDE, knownSize = null) {
-  if (file.size > MAX_IMAGE_BYTES) {
-    throw new Error(`Image files must be ${MAX_IMAGE_BYTES / 1024 / 1024} MB or smaller.`);
-  }
+  assertFileSize(file);
   const size = knownSize ?? (await sniffImageSize(file));
   if (!size) {
     throw new Error("Use a PNG, JPEG, WebP, GIF, or BMP image.");
@@ -193,6 +202,20 @@ export async function decodeImage(file, maxSide = MAX_TRACE_SIDE, knownSize = nu
   } catch {
     throw new Error(`Cannot read "${file.name}" as an image.`);
   }
+}
+
+/**
+ * The sniffed source size turned to match the decoded bitmap. Sniffing
+ * reads EXIF orientation only from JPEG, but some browsers also apply it
+ * to PNG and WebP, which swaps the sides.
+ * @param {{ width: number, height: number }} size
+ * @param {{ width: number, height: number }} decoded
+ */
+export function orientSize(size, decoded) {
+  const turned = size.width > size.height !== decoded.width > decoded.height;
+  return turned && size.width !== size.height && decoded.width !== decoded.height
+    ? { width: size.height, height: size.width }
+    : size;
 }
 
 /**

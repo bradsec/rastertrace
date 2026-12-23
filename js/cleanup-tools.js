@@ -12,10 +12,10 @@
  * @typedef {Exclude<NonNullable<typeof state.selection>, { type: "composite" }>} ShapeSelection
  */
 import { brushSizeForShortcut, snapPointToAngle, svgViewBox } from "./eraser.js?v=19";
-import { parseHexColor, sampleRasterColor, toHexColor } from "./color.js?v=2";
-import { els, hooks, state } from "./context.js?v=71";
-import { maskLoops } from "./magicwand.js?v=58";
-import { refreshExport } from "./exporters.js?v=100";
+import { parseHexColor, sampleRasterColor, toHexColor } from "./color.js?v=3";
+import { els, hooks, state } from "./context.js?v=72";
+import { maskLoops } from "./magicwand.js?v=60";
+import { refreshExport } from "./exporters.js?v=103";
 
 /** @param {"result" | "source" | "compare"} view */
 export function setView(view) {
@@ -1119,7 +1119,7 @@ let wandJobId = 0;
 
 function getWandWorker() {
   if (wandWorker) return wandWorker;
-  const worker = new Worker(new URL("./wand-worker.js?v=9", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./wand-worker.js?v=11", import.meta.url), { type: "module" });
   wandWorker = worker;
   worker.onmessage = ({ data }) => {
     const pending = wandPending.get(data.id);
@@ -1656,6 +1656,9 @@ let erasePointer = null;
 /** @type {{ mode: string, color?: string, diameter: number, points: { x: number, y: number }[] } | null} */
 let eraseStroke = null;
 let eraseFrame = 0;
+
+/** The stroke still being drawn; a retrace must wait for the rest of it. */
+export const strokeInProgress = () => eraseStroke;
 
 function redrawErasure() {
   if (eraseFrame) return;

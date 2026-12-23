@@ -1,6 +1,6 @@
 // Palette editing: read the traced colors out of the SVG and swap fill
 // values. Edits recolor existing shapes only; geometry never changes.
-import { parseHexColor, srgbToOklab, toHexColor } from "./color.js?v=2";
+import { parseHexColor, srgbToOklab, toHexColor } from "./color.js?v=3";
 import { ALPHA_THRESHOLD } from "./raster.js?v=1";
 
 /** Largest palette the swatch grid lists; above this, pick from the result. */
@@ -46,12 +46,22 @@ export function rasterPalette(imageData, maxColors = 256) {
   const { data } = imageData;
   /** @type {Map<number, number>} */
   const counts = new Map();
+  let runKey = -1;
+  let run = 0;
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < ALPHA_THRESHOLD) continue;
     const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (key === runKey) {
+      run += 1;
+      continue;
+    }
+    if (run) counts.set(runKey, (counts.get(runKey) ?? 0) + run);
     if (counts.size > maxColors) return null;
+    runKey = key;
+    run = 1;
   }
+  if (run) counts.set(runKey, (counts.get(runKey) ?? 0) + run);
+  if (counts.size > maxColors) return null;
   return [...counts]
     .map(([key, count]) => ({
       fill: toHexColor([(key >> 16) & 0xff, (key >> 8) & 0xff, key & 0xff]),

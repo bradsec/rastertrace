@@ -8,11 +8,19 @@ import {
   invertBitmap,
   rasterize,
   rotateBitmap,
+  orientSize,
   sniffImageSize,
   Tracer,
-} from "./pipeline.js?v=108";
-import { parseAse, parseHexColor, parseSwatchText, SWATCHES_MAX, toHexColor } from "./color.js?v=2";
-import { analyzeFlatness } from "./quantize.js?v=2";
+} from "./pipeline.js?v=109";
+import {
+  complementHex,
+  parseAse,
+  parseHexColor,
+  parseSwatchText,
+  SWATCHES_MAX,
+} from "./color.js?v=3";
+import { toGrayscaleColor } from "./filters.js?v=2";
+import { analyzeFlatness } from "./quantize.js?v=4";
 import {
   detectedColorSettings,
   distinctColorCount,
@@ -24,22 +32,23 @@ import {
   sanitizePresets,
   USER_PRESET_PREFIX,
   userPresetName,
-} from "./settings-schema.js?v=2";
-import { isStaleModuleError } from "./svg-output.js?v=1";
+} from "./settings-schema.js?v=3";
+import { isStaleModuleError } from "./svg-output.js?v=3";
 import { fitTraceScale, MAX_TRACE_SIDE, MAX_TRACE_SIDE_ULTRA } from "./raster.js?v=1";
-import { $, els, hooks, preferences, showError, state } from "./context.js?v=71";
-import { bakeCleanup, smoothRegions } from "./bake.js?v=35";
+import { $, els, hooks, preferences, showError, state } from "./context.js?v=72";
+import { bakeCleanup, smoothRegions } from "./bake.js?v=37";
 import { rotateCleanupAction } from "./eraser.js?v=19";
-import { refreshExport, setResultActions } from "./exporters.js?v=100";
+import { refreshExport, setResultActions } from "./exporters.js?v=103";
 import {
   clearSelection,
   setBlobFill,
   setEraser,
   setSelectionTool,
   setView,
+  strokeInProgress,
   showResultOverSource,
-} from "./cleanup-tools.js?v=123";
-import { afterTrace, resetPalette } from "./palette-ui.js?v=108";
+} from "./cleanup-tools.js?v=126";
+import { afterTrace, resetPalette } from "./palette-ui.js?v=111";
 import {
   applyExportProfile,
   applyMeasurementUnit,
@@ -70,8 +79,8 @@ import {
   updateTraceFields,
   updateTransparencyFields,
   userPresets,
-} from "./settings.js?v=126";
-import { actualSizeView, resetView } from "./view.js?v=123";
+} from "./settings.js?v=129";
+import { actualSizeView, resetView } from "./view.js?v=126";
 
 const SAMPLE_FILES = [
   "synthwave.png",
@@ -92,7 +101,7 @@ const SAMPLE_KEY = "rastertrace:last-sample";
 
 const EMPTY_IMAGE_SRC = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
-const tracer = new Tracer(new URL("./worker.js?v=117", import.meta.url));
+const tracer = new Tracer(new URL("./worker.js?v=121", import.meta.url));
 
 let elapsedTimer = 0;
 
@@ -153,7 +162,9 @@ async function retrace() {
     // Detected colors seed the quantizer: compressed sources have no exact
     // colors for it to find them by itself.
     if (els.autoDetect.checked && detectedSolids && !settings.swatches) {
-      settings.seeds = distinctColors(detectedSolids, settings.layerDiff);
+      // The worker grays the pixels before reducing them, so gray the seeds.
+      const solids = settings.grayscale ? detectedSolids.map(toGrayscaleColor) : detectedSolids;
+      settings.seeds = distinctColors(solids, settings.layerDiff);
     }
     // Soft-edge repair suits flat art whichever way its colors are set.
     settings.flatArt = !photographic;
@@ -183,7 +194,7 @@ async function retrace() {
     // Cleanup edits are traced with the image, so settings apply to them.
     // Fill colors keep a palette slot unless the colors are fixed anyway
     // (stencil ink, My colors).
-    const actions = state.eraseStrokes.slice();
+    const actions = state.eraseStrokes.filter((action) => action !== strokeInProgress());
     const run = ++retraceRun;
     const imageData = actions.length
       ? await bakeCleanup(state.raster.imageData, actions, { pixelExact: nearest })
@@ -204,6 +215,7 @@ async function retrace() {
     if (!result || run !== retraceRun) return;
     state.processedRaster = result.processed ?? null;
     state.svgRaw = result.svg;
+    state.traceOutdated = false;
     state.bakedActions = new Set(actions);
     state.svgMosaic = settings.hierarchical === "cutout";
     const paletteNote = afterTrace();
@@ -366,8 +378,7 @@ async function loadFile(file) {
     // Decoded to the Ultra ceiling: Auto traces large flat art at its own
     // size, and the trace scale caps everything else.
     const decoded = await decodeImage(file, MAX_TRACE_SIDE_ULTRA, sourceSize);
-    const sourceWidth = sourceSize?.width ?? decoded.width;
-    const sourceHeight = sourceSize?.height ?? decoded.height;
+    const { width: sourceWidth, height: sourceHeight } = orientSize(sourceSize ?? decoded, decoded);
     // Shrink oversized bitmaps right away: only the capped copy is
     // retained, so a huge photo does not hold its full decode in memory.
     const bitmap = await capBitmap(decoded, MAX_TRACE_SIDE_ULTRA);
@@ -386,12 +397,7 @@ async function loadFile(file) {
     // invert() flipped the knockout color to follow the inverted pixels;
     // the new image is not inverted, so flip it back.
     if (state.inverted) {
-      const knockout = parseHexColor(els.knockoutColor.value);
-      if (knockout) {
-        els.knockoutColor.value = toHexColor(
-          /** @type {[number, number, number]} */ (knockout.map((channel) => 255 - channel)),
-        );
-      }
+      els.knockoutColor.value = complementHex(els.knockoutColor.value);
     }
     state.inverted = false;
     els.invertImage.setAttribute("aria-pressed", "false");
@@ -423,6 +429,20 @@ async function loadFile(file) {
       els.status.textContent = "";
       if (wasEmpty && !state.bitmap) showWorkspace(false);
       showError(err.message || "Could not open that file.");
+      // This load overtook any rotation or inversion still running, which
+      // then left its buttons off and its new bitmap untraced.
+      if (state.bitmap) {
+        const bitmap = state.bitmap;
+        setBitmapActionsEnabled(true);
+        if (state.traceOutdated) {
+          // The retrace matters more than the Source view refresh.
+          await updateSourceView(bitmap, token).catch(() => {});
+          if (!bitmapOperationIsCurrent(state, token, bitmap)) return;
+          resetView();
+          retrace(); // clears the error as it starts
+          showError(err.message || "Could not open that file.");
+        }
+      }
     }
   }
 }
@@ -436,6 +456,7 @@ function resetForNewImage() {
   setBitmapActionsEnabled(false);
   state.file = null;
   state.svgRaw = null;
+  state.traceOutdated = false;
   state.svg = null;
   state.raster = null;
   state.processedRaster = null;
@@ -693,6 +714,13 @@ async function updateSourceView(bitmap, token) {
   return true;
 }
 
+// Exports wait for the retrace: the current trace shows the bitmap as it was.
+function blockStaleExports() {
+  state.traceOutdated = true;
+  retraceRun++; // a trace of the old bitmap must not land
+  setResultActions(state.svgRaw !== null);
+}
+
 /**
  * @param {boolean} clockwise
  */
@@ -719,11 +747,15 @@ async function rotate(clockwise) {
     state.bakedActions = new Set([...state.bakedActions].flatMap((a) => turned.get(a) ?? []));
     clearSelection();
     state.raster = null;
+    blockStaleExports();
     if (!(await updateSourceView(bitmap, token))) return;
     resetView();
     retrace();
   } catch (err) {
-    if (token === state.loadToken) showError(err.message || "Could not rotate the image.");
+    if (token === state.loadToken) {
+      if (state.traceOutdated) retrace();
+      showError(err.message || "Could not rotate the image.");
+    }
   } finally {
     if (token === state.loadToken && state.bitmap) setBitmapActionsEnabled(true);
   }
@@ -744,17 +776,17 @@ async function invert() {
     sourceBitmap.close();
     state.inverted = !state.inverted;
     els.invertImage.setAttribute("aria-pressed", String(state.inverted));
-    const knockout = parseHexColor(els.knockoutColor.value);
-    if (knockout) {
-      els.knockoutColor.value = toHexColor(
-        /** @type {[number, number, number]} */ (knockout.map((channel) => 255 - channel)),
-      );
-    }
+    els.knockoutColor.value = complementHex(els.knockoutColor.value);
+    detectedSolids = detectedSolids?.map((rgb) => rgb.map((channel) => 255 - channel)) ?? null;
     state.raster = null;
+    blockStaleExports();
     if (!(await updateSourceView(bitmap, token))) return;
     retrace();
   } catch (err) {
-    if (token === state.loadToken) showError(err.message || "Could not invert the image.");
+    if (token === state.loadToken) {
+      if (state.traceOutdated) retrace();
+      showError(err.message || "Could not invert the image.");
+    }
   } finally {
     if (token === state.loadToken && state.bitmap) setBitmapActionsEnabled(true);
   }

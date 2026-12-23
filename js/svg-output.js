@@ -24,6 +24,17 @@ function stripInvalidXmlCharacters(value) {
 }
 
 /**
+ * Height for a physical width, to 2 decimals. Below 1 it keeps significant
+ * digits instead, so a very wide image never rounds to a height of 0.
+ * @param {number} width
+ * @param {number} ratio height / width of the image
+ */
+export function physicalHeight(width, ratio) {
+  const height = width * ratio;
+  return Number(height >= 1 ? height.toFixed(2) : height.toPrecision(3));
+}
+
+/**
  * Post-process a finalized SVG for export. Options:
  * - minify: drop the XML declaration and generator comment, and compress
  *   path data (relative commands, baked translates).
@@ -44,7 +55,7 @@ export function applyExportOptions(svgText, { physicalWidth, physicalUnit, title
     out = out.replace(
       /(<svg[^>]*?) width="(\d+)" height="(\d+)"( viewBox="[^"]*")/,
       (_, head, w, h, vb) => {
-        const height = Number((physicalWidth * (h / w)).toFixed(2));
+        const height = physicalHeight(physicalWidth, h / w);
         return `${head} width="${physicalWidth}${physicalUnit}" height="${height}${physicalUnit}"${vb}`;
       },
     );
@@ -68,12 +79,18 @@ export function applyExportOptions(svgText, { physicalWidth, physicalUnit, title
  * @param {number} n
  */
 function compactNum(n) {
-  let s = n
-    .toFixed(4)
-    .replace(/(\.\d*?)0+$/, "$1")
-    .replace(/\.$/, "");
-  if (s === "-0") s = "0";
-  return s.replace(/^(-?)0\./, "$1.");
+  const s = n.toFixed(4);
+  let end = s.length;
+  while (s.charCodeAt(end - 1) === 48) end -= 1; // "0"; stops at the point
+  if (s.charCodeAt(end - 1) === 46) end -= 1; // "."
+  const negative = s.charCodeAt(0) === 45; // "-"
+  const start = negative ? 1 : 0;
+  // A lone zero, or a leading zero before the point.
+  if (s.charCodeAt(start) === 48) {
+    if (end === start + 1) return "0";
+    return (negative ? "-" : "") + s.slice(start + 1, end);
+  }
+  return s.slice(0, end);
 }
 
 /**
@@ -151,7 +168,7 @@ function compressPathData(d, dx, dy) {
   /** @type {string | null} */
   let op = null;
   while (i < tokens.length) {
-    if (/^[A-Za-z]$/.test(tokens[i])) {
+    if (tokens[i].charCodeAt(0) >= 65) {
       op = tokens[i++];
       if (op === "Z" || op === "z") {
         cmd("z");

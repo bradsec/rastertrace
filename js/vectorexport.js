@@ -19,6 +19,15 @@ function fmt(n) {
 }
 
 /**
+ * A PDF matrix coefficient. It multiplies coordinates in the thousands, so
+ * 4 places would shift small pages by over 1%. PDF has no exponent form.
+ * @param {number} n
+ */
+function coefficient(n) {
+  return n.toFixed(10).replace(/\.?0+$/, "");
+}
+
+/**
  * Parse the traced SVG into { width, height, paths } where each path is
  * { fill, subpaths: [{ start, segments, closed }] } and each segment is
  * { kind: "line", to } or { kind: "cubic", c1, c2, to }. Coordinates are
@@ -268,7 +277,7 @@ export function toPdf(parsed, { pageWidth, pageHeight } = {}) {
   const ph = pageHeight ?? (height * 72) / 96;
 
   // One transform maps SVG space (y down) onto the page (y up).
-  let content = `${fmt(pw / width)} 0 0 ${fmt(-ph / height)} 0 ${fmt(ph)} cm\n`;
+  let content = `${coefficient(pw / width)} 0 0 ${coefficient(-ph / height)} 0 ${fmt(ph)} cm\n`;
   /**
    * @param {string} hex
    */

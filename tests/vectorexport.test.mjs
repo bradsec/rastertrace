@@ -158,3 +158,12 @@ test("toPdf skips a transparent rect", () => {
     toPdf(parseSvgPaths('<svg width="10" height="10"></svg>')),
   );
 });
+
+test("toPdf keeps the scale of a small page exact", () => {
+  const svg = '<svg width="4096" height="2048"><path d="M0 0 L4096 0 Z" fill="#000000"/></svg>';
+  const pageWidth = 72 / 25.4; // 1 mm
+  const pdf = toPdf(parseSvgPaths(svg), { pageWidth, pageHeight: pageWidth / 2 });
+  const [, a, d] = pdf.match(/([\d.]+) 0 0 (-[\d.]+) 0 [\d.]+ cm/);
+  assert.ok(Math.abs(Number(a) * 4096 - pageWidth) < 1e-4, `width ${Number(a) * 4096}`);
+  assert.ok(Math.abs(Number(d) * 2048 + pageWidth / 2) < 1e-4, `height ${Number(d) * 2048}`);
+});

@@ -4,7 +4,7 @@
 // strokes act on the reduced colors instead, so they leave as masks for
 // the worker.
 import { cleanupMaskSvg } from "./eraser.js?v=19";
-import { parseHexColor } from "./color.js?v=2";
+import { parseHexColor } from "./color.js?v=3";
 
 /** @typedef {import("./eraser.js").CleanupAction} CleanupAction */
 
@@ -17,6 +17,53 @@ import { parseHexColor } from "./color.js?v=2";
 const masks = new WeakMap();
 
 /**
+ * Pixel box that holds everything the action can cover, clipped to the
+ * image, so only that part is read back.
+ * @param {import("./eraser.js").CleanupShape} shape
+ * @param {number} width
+ * @param {number} height
+ * @returns {{ x0: number, y0: number, x1: number, y1: number }}
+ */
+function actionBox(shape, width, height) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  /** @type {(ax: number, ay: number, bx: number, by: number) => void} */
+  const add = (ax, ay, bx, by) => {
+    x0 = Math.min(x0, ax);
+    y0 = Math.min(y0, ay);
+    x1 = Math.max(x1, bx);
+    y1 = Math.max(y1, by);
+  };
+  // Room for anti-aliasing and pixel-exact snapping.
+  let pad = 2;
+  if (shape.type === "composite") {
+    for (const part of shape.parts) {
+      const box = actionBox(part.shape, width, height);
+      if (box.x1 > box.x0 && box.y1 > box.y0) add(box.x0, box.y0, box.x1, box.y1);
+    }
+  } else if (shape.type === "rect") {
+    const { x, y } = shape;
+    add(x * width, y * height, (x + shape.width) * width, (y + shape.height) * height);
+  } else if (shape.type === "ellipse") {
+    const { cx, cy, rx, ry } = shape;
+    add((cx - rx) * width, (cy - ry) * height, (cx + rx) * width, (cy + ry) * height);
+  } else {
+    if (!shape.type) pad += shape.diameter * Math.min(width, height);
+    for (const points of shape.type === "region" ? shape.loops : [shape.points]) {
+      for (const { x, y } of points) add(x * width, y * height, x * width, y * height);
+    }
+  }
+  return {
+    x0: Math.max(0, Math.floor(x0 - pad)),
+    y0: Math.max(0, Math.floor(y0 - pad)),
+    x1: Math.min(width, Math.ceil(x1 + pad)),
+    y1: Math.min(height, Math.ceil(y1 + pad)),
+  };
+}
+
+/**
  * @param {CleanupAction} action
  * @param {number} width
  * @param {number} height
@@ -26,6 +73,14 @@ async function coverage(action, width, height, pixelExact) {
   const key = `${width}x${height}:${pixelExact}:${"points" in action ? action.points.length : 0}`;
   const cached = masks.get(action);
   if (cached?.key === key) return cached;
+  const box = actionBox(action, width, height);
+  const cropWidth = box.x1 - box.x0;
+  const cropHeight = box.y1 - box.y0;
+  if (!(cropWidth > 0 && cropHeight > 0)) {
+    const empty = { key, x: 0, y: 0, width: 0, height: 0, bits: new Uint8Array(0) };
+    masks.set(action, empty);
+    return empty;
+  }
   const svg = cleanupMaskSvg(action, width, height, { pixelExact });
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   let rgba;
@@ -38,19 +93,19 @@ async function coverage(action, width, height, pixelExact) {
       canvas.getContext("2d", { willReadFrequently: true })
     );
     ctx.drawImage(image, 0, 0, width, height);
-    rgba = ctx.getImageData(0, 0, width, height).data;
+    rgba = ctx.getImageData(box.x0, box.y0, cropWidth, cropHeight).data;
   } finally {
     URL.revokeObjectURL(url);
   }
   // Half coverage or more counts, so painted edges stay crisp instead of
   // adding anti-alias blends for the color reduction to sort out.
-  let x0 = width;
-  let y0 = height;
+  let x0 = cropWidth;
+  let y0 = cropHeight;
   let x1 = -1;
   let y1 = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (rgba[(y * width + x) * 4] < 128) continue;
+  for (let y = 0; y < cropHeight; y++) {
+    for (let x = 0; x < cropWidth; x++) {
+      if (rgba[(y * cropWidth + x) * 4] < 128) continue;
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
@@ -62,10 +117,10 @@ async function coverage(action, width, height, pixelExact) {
   const bits = new Uint8Array(boxWidth * boxHeight);
   for (let y = 0; y < boxHeight; y++) {
     for (let x = 0; x < boxWidth; x++) {
-      bits[y * boxWidth + x] = rgba[((y + y0) * width + x + x0) * 4] >= 128 ? 1 : 0;
+      bits[y * boxWidth + x] = rgba[((y + y0) * cropWidth + x + x0) * 4] >= 128 ? 1 : 0;
     }
   }
-  const mask = { key, x: x0, y: y0, width: boxWidth, height: boxHeight, bits };
+  const mask = { key, x: box.x0 + x0, y: box.y0 + y0, width: boxWidth, height: boxHeight, bits };
   masks.set(action, mask);
   return mask;
 }

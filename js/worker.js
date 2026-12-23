@@ -1,5 +1,5 @@
 // Web Worker: runs preprocessing + wasm tracing off the main thread.
-import init, { trace } from "../pkg/rastertrace_wasm.js?v=43";
+import init, { trace } from "../pkg/rastertrace_wasm.js?v=44";
 import {
   binarizeAlpha,
   defringeAlpha,
@@ -13,17 +13,17 @@ import {
   smoothOutlines,
   thresholdImage,
   toGrayscale,
-} from "./filters.js?v=1";
-import { reduceAndRemoveBackground } from "./background.js?v=2";
-import { applyStencilInk, finalizeSvg, straightenPaths } from "./svg-output.js?v=1";
+} from "./filters.js?v=2";
+import { reduceAndRemoveBackground } from "./background.js?v=5";
+import { applyStencilInk, finalizeSvg, straightenPaths } from "./svg-output.js?v=3";
 import { tracePixels } from "./raster.js?v=1";
-import { rasterPalette, snapFills } from "./palette.js?v=58";
+import { rasterPalette, snapFills } from "./palette.js?v=60";
 
 // Explicit versioned URL: the glue's own wasm fetch drops the ?v= query,
 // so a rebuilt binary would otherwise be served from stale browser cache
 // against new glue (positional args shift into garbage).
 const ready = init({
-  module_or_path: new URL("../pkg/rastertrace_wasm_bg.wasm?v=43", import.meta.url),
+  module_or_path: new URL("../pkg/rastertrace_wasm_bg.wasm?v=45", import.meta.url),
 });
 
 self.onmessage = async (event) => {
@@ -138,7 +138,10 @@ self.onmessage = async (event) => {
     // input alpha before tracing so deleted pixels cannot reappear.
     if (inputTransparent) {
       for (let p = 0; p < inputTransparent.length; p++) {
-        if (inputTransparent[p]) img.data[p * 4 + 3] = 0;
+        if (!inputTransparent[p]) continue;
+        // Stencil tracing ignores alpha: there a hole is a white pixel.
+        if (settings.stencil) img.data.fill(255, p * 4, p * 4 + 4);
+        else img.data[p * 4 + 3] = 0;
       }
     }
 

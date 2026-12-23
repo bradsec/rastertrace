@@ -177,3 +177,71 @@ test("menu PDF and DXF items follow the footer buttons once cleanup is traced", 
     [true, true],
   );
 });
+
+test("exports wait for the retrace only while the trace shows something undone", () => {
+  const exports = ["copy-svg", "download", "download-png", "download-pdf", "download-dxf"];
+  const disabled = () => exports.map((id) => elements.get(id).disabled);
+  const erase = { points: [] };
+  try {
+    state.svgRaw = '<svg viewBox="0 0 10 10"></svg>';
+    state.eraseStrokes = [erase];
+    state.bakedActions = new Set();
+    setResultActions(true);
+    assert.deepEqual(disabled(), [false, false, false, true, true], "a new erase is drawn on top");
+
+    state.bakedActions = new Set([erase]);
+    setResultActions(true);
+    assert.deepEqual(disabled(), [false, false, false, false, false]);
+
+    state.eraseStrokes = [];
+    setResultActions(true);
+    assert.deepEqual(disabled(), [true, true, true, true, true], "an undone erase is still traced");
+
+    state.bakedActions = new Set();
+    state.eraseStrokes = [{ mode: "smooth", points: [] }];
+    setResultActions(true);
+    assert.deepEqual(
+      disabled(),
+      [true, true, true, true, true],
+      "a smooth stroke needs the retrace",
+    );
+
+    state.eraseStrokes = [];
+    state.traceOutdated = true;
+    setResultActions(true);
+    assert.deepEqual(disabled(), [true, true, true, true, true], "rotation needs the retrace");
+  } finally {
+    state.traceOutdated = false;
+    state.eraseStrokes = [];
+    state.bakedActions = new Set();
+    state.svgRaw = null;
+  }
+});
+
+test("PDF and DXF use a physical width given in pixels", async () => {
+  const written = [];
+  window.showSaveFilePicker = async () => ({
+    name: "out",
+    async createWritable() {
+      return { async close() {}, write: async (blob) => written.push(await blob.text()) };
+    },
+  });
+  const { exportSize, physicalWidth, physicalUnit } = (await sharedContext("exporters.js")).els;
+  try {
+    Object.assign(state, { sourceWidth: 200, sourceHeight: 120, eraseStrokes: [] });
+    state.svgRaw =
+      '<svg width="200" height="120" viewBox="0 0 200 120"><path d="M0 0 L200 0 L200 120 Z" fill="#000000"/></svg>';
+    exportSize.value = "physical";
+    physicalWidth.value = "1000";
+    physicalUnit.value = "px";
+    setResultActions(true);
+    await elements.get("download-pdf").listener("click")();
+    await elements.get("download-dxf").listener("click")();
+    assert.match(written[0], /MediaBox \[0 0 750 450\]/);
+    assert.match(written[1], /\b1000\b/);
+    assert.doesNotMatch(elements.get("status").textContent, /mm/);
+  } finally {
+    exportSize.value = "";
+    state.svgRaw = null;
+  }
+});

@@ -224,6 +224,7 @@ export const state = {
   fileName: "image",
   sourceUrl: /** @type {string | null} */ (null),
   svgRaw: /** @type {string | null} */ (null), // worker output before export post-processing
+  traceOutdated: false, // bitmap rotated or inverted since svgRaw was traced
   svgMosaic: false, // svgRaw traced in cutout layering: shapes never overlap
   svg: /** @type {string | null} */ (null),
   downloadUrl: /** @type {string | null} */ (null),

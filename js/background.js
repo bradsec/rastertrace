@@ -3,11 +3,11 @@
 // Pure functions: they run in Node (tests) and the browser (worker/app).
 // Images are plain { data: Uint8ClampedArray, width, height } RGBA buffers.
 
-import { linearLut, oklabInto, srgbToOklab } from "./color.js?v=2";
-import { BLEND_REACH, modeFilter, unblendEdges } from "./filters.js?v=1";
-import { mapToPalette, quantize } from "./quantize.js?v=2";
+import { linearLut, oklabInto, srgbToOklab } from "./color.js?v=3";
+import { BLEND_REACH, modeFilter, unblendEdges } from "./filters.js?v=2";
+import { mapToPalette, quantize } from "./quantize.js?v=4";
 import { ALPHA_THRESHOLD, tracePixels } from "./raster.js?v=1";
-import { DEFAULTS, ENCLOSED_NO_LIMIT } from "./settings-schema.js?v=2";
+import { DEFAULTS, ENCLOSED_NO_LIMIT } from "./settings-schema.js?v=3";
 
 /**
  * Dominant border color, or null when the border is mostly transparent.
@@ -218,12 +218,21 @@ export function knockOutConnected(
   const toLab = new Float64Array(3);
   const stepLimit = fuzz * GRADIENT_STEP_SCALE;
   const driftLimit = fuzz * GRADIENT_DRIFT_SCALE;
+  let fromReady = false;
   /**
-   * @param {ArrayLike<number>} from Oklab color of the pixel the fill came from
+   * @param {number} at byte offset of the pixel the fill came from
    * @param {number} i
    */
-  const steps = (from, i) => {
+  const steps = (at, i) => {
     if (data[i + 3] < ALPHA_THRESHOLD) return false;
+    // Same color as the pixel it came from, which already passed both limits.
+    if (data[i] === data[at] && data[i + 1] === data[at + 1] && data[i + 2] === data[at + 2]) {
+      return true;
+    }
+    if (!fromReady) {
+      oklabInto(lut, data[at], data[at + 1], data[at + 2], fromLab);
+      fromReady = true;
+    }
     oklabInto(lut, data[i], data[i + 1], data[i + 2], toLab);
     return fuzzDistance(fromLab, toLab) <= stepLimit && fuzzDistance(seedLab, toLab) <= driftLimit;
   };
@@ -260,15 +269,11 @@ export function knockOutConnected(
     if (gradient) {
       // Alpha is already 0 on taken pixels; their color is intact.
       const i = p * 4;
-      oklabInto(lut, data[i], data[i + 1], data[i + 2], fromLab);
-      for (const q of [
-        x > 0 ? p - 1 : -1,
-        x < width - 1 ? p + 1 : -1,
-        y > 0 ? p - width : -1,
-        y < height - 1 ? p + width : -1,
-      ]) {
-        if (q >= 0 && steps(fromLab, q * 4)) take(q);
-      }
+      fromReady = false;
+      if (x > 0 && steps(i, i - 4)) take(p - 1);
+      if (x < width - 1 && steps(i, i + 4)) take(p + 1);
+      if (y > 0 && steps(i, i - width * 4)) take(p - width);
+      if (y < height - 1 && steps(i, i + width * 4)) take(p + width);
     } else {
       if (x > 0) seedPush(x - 1, y);
       if (x < width - 1) seedPush(x + 1, y);
@@ -435,14 +440,12 @@ export function reclaimFringe(img, original, seed, rings) {
         const p = y * width + x;
         const i = p * 4;
         if (data[i + 3] < ALPHA_THRESHOLD) continue;
-        if (
-          !(
-            (x > 0 && data[i - 4 + 3] < ALPHA_THRESHOLD) ||
-            (x < width - 1 && data[i + 4 + 3] < ALPHA_THRESHOLD) ||
-            (y > 0 && data[i - width * 4 + 3] < ALPHA_THRESHOLD) ||
-            (y < height - 1 && data[i + width * 4 + 3] < ALPHA_THRESHOLD)
-          )
-        ) {
+        if (!(
+          (x > 0 && data[i - 4 + 3] < ALPHA_THRESHOLD) ||
+          (x < width - 1 && data[i + 4 + 3] < ALPHA_THRESHOLD) ||
+          (y > 0 && data[i - width * 4 + 3] < ALPHA_THRESHOLD) ||
+          (y < height - 1 && data[i + width * 4 + 3] < ALPHA_THRESHOLD)
+        )) {
           continue;
         }
         oklabInto(lut, original[i], original[i + 1], original[i + 2], was);
@@ -505,8 +508,9 @@ export function reduceAndRemoveBackground(img, colors, background, stage = () =>
   };
   const custom = Array.isArray(swatches) && swatches.length > 0;
   const quantized = custom || colors < 256;
-  const reduce = () => {
-    const before = new Uint8ClampedArray(img.data);
+  const reduce = (/** @type {Uint8ClampedArray | null} */ original = null) => {
+    // Only an upscaled image's soft edges need the colors from before.
+    const before = scale > 1 ? (original ?? new Uint8ClampedArray(img.data)) : null;
     // Soft edges only snap to a wrong third color when the palette is a
     // few flat colors; photo palettes would pay seconds for nothing.
     let flat = custom;
@@ -525,7 +529,7 @@ export function reduceAndRemoveBackground(img, colors, background, stage = () =>
     // Only upscaled art has soft edges to repair: at its own size or
     // scaled down, edges are a pixel or two wide, which nearest-color
     // snapping already splits, and repairing them only steps diagonals.
-    if (flat && scale > 1) unblendEdges(img, before, tracePixels(BLEND_REACH, scale));
+    if (flat && before) unblendEdges(img, before, tracePixels(BLEND_REACH, scale));
     modeFilter(img);
   };
   const connected = transparent === "edges" || (Array.isArray(transparent) && contiguous);
@@ -533,7 +537,7 @@ export function reduceAndRemoveBackground(img, colors, background, stage = () =>
     stage("Removing background…");
     const seed = removeBackground(img, transparent, fuzz, false, options);
     const original = seed ? new Uint8ClampedArray(img.data) : null;
-    reduce();
+    reduce(original);
     if (seed && original) reclaimFringe(img, original, seed, FRINGE_RINGS);
     return seed;
   }

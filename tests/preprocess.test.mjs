@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  complementHex,
   oklabToSrgb,
   parseAse,
   parseHexColor,
@@ -2020,4 +2021,16 @@ test("despeckleColors merges a blend sliver between two fills", () => {
     (r === 240 && g === 240 && b === 240) || (r === 200 && g === 30 && b === 30),
     `sliver became ${r},${g},${b}`,
   );
+});
+
+test("a very wide image never exports with a height of 0", () => {
+  const svg = '<svg width="1000" height="4" viewBox="0 0 1000 4"></svg>';
+  const out = applyExportOptions(svg, { physicalWidth: 1, physicalUnit: "in" });
+  assert.match(out, /width="1in" height="0.004in"/);
+});
+
+test("complementHex inverts a color and is its own inverse", () => {
+  assert.equal(complementHex("#ffffff"), "#000000");
+  assert.equal(complementHex(complementHex("#12ab9f")), "#12ab9f");
+  assert.equal(complementHex("not a color"), "not a color");
 });

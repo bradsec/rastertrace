@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { smoothLabels, smoothOutlines } from "../js/filters.js";
 import { DEFAULTS, sanitizeSettings } from "../js/settings-schema.js";
 
@@ -153,4 +154,35 @@ test("smooth outlines setting defaults on and validates", () => {
   assert.deepEqual(sanitizeSettings({ smoothOutlines: 3 }), { smoothOutlines: 3 });
   assert.deepEqual(sanitizeSettings({ smoothOutlines: 5 }), {});
   assert.deepEqual(sanitizeSettings({ smoothOutlines: 1.5 }), {});
+});
+
+// Voting runs a tile at a time and skips tiles of one color; the hashes come
+// from voting on the whole region at once, so tile seams would show here.
+test("smoothing in tiles matches voting on the whole region", () => {
+  const width = 230;
+  const height = 170;
+  const source = new Uint8ClampedArray(width * height * 4);
+  let seed = 11;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const band = Math.floor((x + y * 0.4) / 37) + (random() < 0.08 ? 1 : 0);
+      const color = [(band * 53) & 255, (band * 91) & 255, (band * 17) & 255];
+      source.set([...color, y > 120 && x < 60 ? 0 : 255], (y * width + x) * 4);
+    }
+  }
+  const smoothed = (run) => {
+    const img = { width, height, data: new Uint8ClampedArray(source) };
+    run(img);
+    return createHash("sha256").update(img.data).digest("hex").slice(0, 16);
+  };
+  assert.deepEqual(
+    [
+      smoothed((img) => smoothOutlines(img, 1)),
+      smoothed((img) => smoothOutlines(img, 4)),
+      smoothed((img) => smoothOutlines(img, 10)),
+      smoothed((img) => smoothLabels(img, [disc(110, 80, 75, 3), disc(20, 150, 40, 9)])),
+    ],
+    ["d0fc481f719b35e3", "cb57ce9e61a37d7d", "44c205d9ab4d1147", "f8d02e54ecd01080"],
+  );
 });

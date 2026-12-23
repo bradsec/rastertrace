@@ -255,3 +255,13 @@ export function oklabInto(lut, r, g, b, out) {
   out[1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
   out[2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
 }
+
+/**
+ * The color an inverted image shows in place of `hex`; anything that is not
+ * a hex color comes back unchanged.
+ * @param {string} hex
+ */
+export function complementHex(hex) {
+  const rgb = parseHexColor(hex);
+  return rgb ? toHexColor(rgb.map((channel) => 255 - channel)).toLowerCase() : hex;
+}

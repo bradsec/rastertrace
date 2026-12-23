@@ -2,7 +2,7 @@
 // Pure functions: they run in Node (tests) and the browser (worker/app).
 // Images are plain { data: Uint8ClampedArray, width, height } RGBA buffers.
 
-import { colorDistance, oklabToSrgb, parseHexColor, srgbToOklab } from "./color.js?v=2";
+import { colorDistance, oklabToSrgb, parseHexColor, srgbToOklab } from "./color.js?v=3";
 import { ALPHA_THRESHOLD } from "./raster.js?v=1";
 
 /**
@@ -150,11 +150,15 @@ function withoutBlendShades(img, solids) {
       (c[0] - a[0] - t * dr) ** 2 + (c[1] - a[1] - t * dg) ** 2 + (c[2] - a[2] - t * db) ** 2;
     return { t, residual2 };
   };
+  // Nearest kept color per pixel plus one; 0 is not looked up yet.
+  const lookedUp = new Uint8Array(pixelCount);
   /**
    * @param {number} i
    * @param {number[][]} colors
    */
   const nearest = (i, colors) => {
+    const known = lookedUp[i >> 2];
+    if (known) return known - 1;
     let best = -1;
     let bestDistance = Infinity;
     for (let k = 0; k < colors.length; k++) {
@@ -165,6 +169,7 @@ function withoutBlendShades(img, solids) {
         best = k;
       }
     }
+    lookedUp[i >> 2] = best + 1;
     return best;
   };
   // Share of the color's pixels whose four neighbors match their own.
@@ -239,14 +244,15 @@ function withoutBlendShades(img, solids) {
     const color = kept[k];
     const ends = kept.filter((_, j) => j !== k);
     let shade = false;
+    let interior = -1;
     for (let m = 0; m < ends.length && !shade; m++) {
       for (let j = m + 1; j < ends.length && !shade; j++) {
         const fit = along(color, ends[m], ends[j]);
         if (!fit || fit.residual2 > tolerance2) continue;
         if (fit.t < SHADE_END || fit.t > 1 - SHADE_END) continue;
-        shade =
-          measure(kept, k) < SHADE_MIN_INTERIOR &&
-          between(kept, k, kept.indexOf(ends[m]), kept.indexOf(ends[j])) >= SHADE_MIN_BETWEEN;
+        if (interior < 0) interior = measure(kept, k);
+        if (interior >= SHADE_MIN_INTERIOR) break;
+        shade = between(kept, k, kept.indexOf(ends[m]), kept.indexOf(ends[j])) >= SHADE_MIN_BETWEEN;
         if (/** @type {any} */ (globalThis).SHADE_DEBUG)
           console.log(
             "CAND",
@@ -258,7 +264,10 @@ function withoutBlendShades(img, solids) {
           );
       }
     }
-    if (shade) kept.splice(k, 1);
+    if (shade) {
+      kept.splice(k, 1);
+      lookedUp.fill(0);
+    }
   }
   return kept;
 }

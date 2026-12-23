@@ -68,10 +68,19 @@ pub fn trace(
         other => return Err(JsError::new(&format!("unknown color_mode: {other}"))),
     };
 
+    // vtracer honors alpha only when enough of five sampled rows, the last
+    // one included, is transparent; otherwise small holes trace as the color
+    // hidden under them. An extra transparent row always meets that rule.
+    let pad = matches!(clustering, Clustering::ColorCluster)
+        && pixels.chunks_exact(4).any(|pixel| pixel[3] == 0);
+    let traced_height = height + usize::from(pad);
+    let mut buffer = Vec::with_capacity(width * traced_height * 4);
+    buffer.extend_from_slice(pixels);
+    buffer.resize(width * traced_height * 4, 0);
     let img = ColorImage {
-        pixels: pixels.to_vec(),
+        pixels: buffer,
         width,
-        height,
+        height: traced_height,
     };
     let config = Config {
         clustering,
@@ -92,9 +101,18 @@ pub fn trace(
         ..Config::default()
     };
 
-    config
+    let svg = config
         .build()
         .map_err(|e| JsError::new(&e.to_string()))?
         .to_svg(&img)
-        .map_err(|e| JsError::new(&e.to_string()))
+        .map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(if pad {
+        svg.replacen(
+            &format!("height=\"{traced_height}\""),
+            &format!("height=\"{height}\""),
+            1,
+        )
+    } else {
+        svg
+    })
 }

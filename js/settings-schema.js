@@ -2,7 +2,7 @@
 // validation of saved settings and presets.
 // Pure functions: they run in Node (tests) and the browser (worker/app).
 
-import { colorDistance, SWATCHES_MAX } from "./color.js?v=2";
+import { colorDistance, SWATCHES_MAX } from "./color.js?v=3";
 
 export const DEFAULTS = Object.freeze({
   autoDetect: true,
