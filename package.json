@@ -16,7 +16,7 @@
     "check:cache-busters": "node scripts/check-cache-busters.mjs",
     "fix:cache-busters": "node scripts/check-cache-busters.mjs --fix",
     "test:responsive": "playwright test",
-    "serve": "python3 -m http.server 8137",
+    "serve": "node scripts/serve.mjs",
     "build:wasm": "cd wasm && RUSTFLAGS=\"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry=/registry\" wasm-pack build --target web --out-dir ../pkg --release && rm -f ../pkg/.gitignore"
   },
   "devDependencies": {
